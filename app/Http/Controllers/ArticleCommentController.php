@@ -18,20 +18,29 @@ class ArticleCommentController extends Controller
 
     public function index(Request $request, Article $article): AnonymousResourceCollection
     {
-        $query = $article->topLevelComments()
-            ->with('user')
-            ->withCount('children as replies_count')
-            ->withCount('likes as likes_count');
-
         $sort = $request->query('sort', 'latest');
 
-        match ($sort) {
-            'oldest' => $query->oldest(),
-            'popular' => $query->orderByDesc('likes_count')->orderByDesc('replies_count'),
-            default => $query->latest(),
+        $comments = $article->topLevelComments()
+            ->with('user')
+            ->selectSub(
+                Comment::selectRaw('count(*)')
+                    ->whereColumn('root_id', 'comments.id')
+                    ->whereNotNull('parent_id'),
+                'replies_count'
+            )
+            ->selectSub(
+                Comment::selectRaw('count(*)')
+                    ->whereColumn('comment_id', 'comments.id'),
+                'likes_count'
+            );
+
+        $comments = match ($sort) {
+            'oldest' => $comments->oldest(),
+            'popular' => $comments->orderByDesc('likes_count')->orderByDesc('replies_count'),
+            default => $comments->latest(),
         };
 
-        $comments = $query->paginate(20);
+        $comments = $comments->paginate(20);
 
         $this->loadRepliesForComments($comments, $article);
 
